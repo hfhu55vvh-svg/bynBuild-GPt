@@ -1,0 +1,19 @@
+# Generated Flutter platform/build files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+android/
+ios/
+test/
+
+# Web build and dependencies
+node_modules/
+dist/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.iml
+.DS_Store

@@ -1,0 +1,90 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Flutter release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+
+      - name: Preserve handwritten Flutter source
+        run: |
+          rm -rf /tmp/mizan-lib
+          cp -r lib /tmp/mizan-lib
+          cp pubspec.yaml /tmp/mizan-pubspec.yaml
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android --org com.mizan --project-name mizan_livestock .
+
+      - name: Restore source and remove generated tests
+        run: |
+          rm -rf lib
+          cp -r /tmp/mizan-lib lib
+          cp /tmp/mizan-pubspec.yaml pubspec.yaml
+          rm -rf test
+
+      - name: Apply Android application settings
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest = manifest_path.read_text(encoding="utf-8")
+          manifest, count = re.subn(r'android:label="[^"]*"', 'android:label="ميزان الماشية"', manifest, count=1)
+          if count != 1:
+              raise SystemExit("Could not set the Android application label")
+          # The app is fully local: do not add INTERNET or any device permission.
+          manifest_path.write_text(manifest, encoding="utf-8")
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          gradle_file = next((path for path in candidates if path.exists()), None)
+          if gradle_file is None:
+              raise SystemExit("Generated Android Gradle file was not found")
+          gradle = gradle_file.read_text(encoding="utf-8")
+          gradle = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", gradle)
+          gradle = re.sub(r"minSdkVersion\s*=?\s*flutter\.minSdkVersion", "minSdkVersion 23", gradle)
+          if "23" not in gradle:
+              raise SystemExit("Could not apply minSdk 23")
+          gradle_file.write_text(gradle, encoding="utf-8")
+          PY
+
+      - name: Resolve Flutter packages
+        run: flutter pub get
+
+      - name: Analyze Dart source
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build installable release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-livestock-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
